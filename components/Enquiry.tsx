@@ -68,6 +68,7 @@ export default function Enquiry() {
       setState("fail");
     }
   }
+  
   if (state === "ok") return (
     <div role="status" className="border border-eucalyptus/40 p-10"><CheckCircle2 className="mb-4 text-eucalyptus" />
       <p className="display text-3xl">Thanks, your enquiry is in.</p><p className="mt-3 text-ink/70">We will reply about your glass and next steps.</p>
