@@ -21,16 +21,52 @@ export default function Enquiry() {
   const [f, setF] = useState<F>(empty);
   const [err, setErr] = useState<ReturnType<typeof validate>>({});
   const [state, setState] = useState<"idle" | "sending" | "ok" | "fail">("idle");
+  const [sendError, setSendError] = useState("");
   const set = <K extends keyof F>(k: K, v: F[K]) => setF((p) => ({ ...p, [k]: v }));
   async function submit(ev: React.FormEvent) {
     ev.preventDefault();
     const e = validate(f); setErr(e);
     if (Object.keys(e).length) { document.querySelector<HTMLElement>("[aria-invalid=true]")?.focus(); return; }
+    setSendError("");
     setState("sending");
     try {
-      const res = await fetch("/api/enquiry", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(f) });
-      if (!res.ok) throw new Error(); setState("ok"); setF(empty);
-    } catch { setState("fail"); }
+      // Next.js only inlines public env vars when referenced by their full static names.
+      const serviceId = process.env.NEXT_PUBLIC_EMAILJS_SERVICE_ID;
+      const templateId = process.env.NEXT_PUBLIC_EMAILJS_TEMPLATE_ID;
+      const publicKey = process.env.NEXT_PUBLIC_EMAILJS_PUBLIC_KEY;
+      const adminEmail = process.env.NEXT_PUBLIC_ENQUIRY_ADMIN_EMAIL;
+      if (!serviceId || !templateId || !publicKey || !adminEmail) {
+        throw new Error("EmailJS is not configured");
+      }
+      const res = await fetch("https://api.emailjs.com/api/v1.0/email/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          service_id: serviceId,
+          template_id: templateId,
+          user_id: publicKey,
+          template_params: {
+            to_email: adminEmail,
+            from_name: f.name,
+            reply_to: f.email,
+            phone: f.phone || "Not provided",
+            suburb: f.suburb,
+            space_type: f.type,
+            message: f.message,
+          },
+        }),
+      });
+      if (!res.ok) {
+        const details = await res.text();
+        console.error("EmailJS rejected enquiry:", { status: res.status, details });
+        throw new Error(`EmailJS error (${res.status}): ${details}`);
+      }
+      setState("ok"); setF(empty);
+    } catch (error) {
+      console.error("Enquiry email failed:", error);
+      setSendError(error instanceof Error ? error.message : "Unknown error");
+      setState("fail");
+    }
   }
   if (state === "ok") return (
     <div role="status" className="border border-eucalyptus/40 p-10"><CheckCircle2 className="mb-4 text-eucalyptus" />
@@ -66,7 +102,7 @@ export default function Enquiry() {
       <div className="flex flex-wrap items-center gap-6 md:col-span-2">
         <button data-magnetic disabled={state === "sending"} className="inline-flex items-center gap-2 rounded-full bg-eucalyptus px-8 py-4 font-medium text-warm transition hover:bg-ink disabled:opacity-60">
           {state === "sending" && <Loader2 className="h-4 w-4 animate-spin" />}{state === "sending" ? "Sending" : "Send enquiry"}</button>
-        {state === "fail" && <p role="alert" className="flex items-center gap-2 text-sm text-[#9A3B2C]"><AlertCircle className="h-4 w-4" />That did not send. Check your connection and try again.</p>}
+        {state === "fail" && <div role="alert" className="text-sm text-[#9A3B2C]"><p className="flex items-center gap-2"><AlertCircle className="h-4 w-4" />That did not send. Check the error details below.</p><pre className="mt-2 max-w-full whitespace-pre-wrap break-words">{sendError}</pre></div>}
       </div>
     </form>
   );
